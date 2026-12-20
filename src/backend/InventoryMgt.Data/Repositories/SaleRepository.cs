@@ -36,18 +36,36 @@ public class SaleRepository : ISaleRepository
 
             // Note I already have validated stock in controller.
 
+            // This poses a situation known as Race condition.
+            // For example, if Customer A checks stock - 5 laptops available
+            // Customer B checks - 5 laptops available
+            // Customer A buys 5, B also buys 5.
+            // Now we have sold 10 laptops when we had only 5
+            // Which is known as Race condition.
+            
+            // And a transaction alone won't prevent this. 
+            // A better approach is to make the stock deduction conditional as below.
+            
             var updateStockQuery = @"
             UPDATE stock 
             SET quantity = quantity - @Quantity 
-            WHERE product_id = @ProductId";
+            WHERE product_id = @ProductId 
+            AND quantity >= @Quantity";
 
-            await connection.ExecuteAsync(updateStockQuery, new
+            // checking affected rows to ensure the update has executed as expected.
+
+           var affectedRows = await connection.ExecuteAsync(updateStockQuery, new
             {
                 sale.Quantity,
                 sale.ProductId
             }, transaction);
 
             await transaction.CommitAsync();
+
+            if (affectedRows == 0)
+            {
+                throw new InvalidOperationException("Insufficient stock.");
+            }
 
         }
         catch (Exception)
@@ -62,7 +80,7 @@ public class SaleRepository : ISaleRepository
     }
     public async Task<SaleReadDto> UpdateSale(SaleDto sale)
     {
-        using var connection = new NpgsqlConnection(_connectionString);
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         var transaction = await connection.BeginTransactionAsync();
 
@@ -72,7 +90,7 @@ public class SaleRepository : ISaleRepository
             var (previousProductId, previousQuantity) = await connection.QueryFirstAsync<(int, decimal)>(@"select product_id, quantity from sale where id=@Id", new { sale.Id }, transaction);
 
             // update sale entry
-            string updateSql = @"update sale set update_date=now(),
+            const string updateSql = @"update sale set update_date=now(),
                         product_id=@ProductId,
                         selling_date=@SellingDate,
                         quantity=@Quantity,
