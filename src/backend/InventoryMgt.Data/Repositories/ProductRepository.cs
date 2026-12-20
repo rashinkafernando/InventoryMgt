@@ -19,12 +19,12 @@ public class ProductRepository : IProductRepository
     public async Task<ProductDisplay> AddProduct(ProductDto product)
     {
         using IDbConnection connection = new NpgsqlConnection(_constr);
-        string sql = @"insert into 
+        const string insertProductQuery = @"insert into 
                     product (product_name,sku,category_id,supplier_id,price)
                     values(@ProductName,@Sku,@CategoryId,@SupplierId,@Price) 
                     returning id;";
-        int createdProductId = await connection.ExecuteScalarAsync<int>(sql, product);
-        ProductDisplay? createdProduct = await GetProduct(createdProductId);
+        var createdProductId = await connection.ExecuteScalarAsync<int>(insertProductQuery, product);
+        var createdProduct = await GetProduct(createdProductId);
         return createdProduct!; // I am sure, it won't be null
     }
 
